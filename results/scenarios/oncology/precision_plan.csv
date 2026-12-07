@@ -1,0 +1,7 @@
+Metric,Pilot paired SD,Target HW,Required pairs
+Overall wait (h),0.4510897798291243,0.1,81
+Oncology fraction >5h,0.04243323621979673,0.005,280
+Ward 8 wait (h),0.399630817997943,1.0,20
+Ward 9 wait (h),6.491259597524104,1.0,165
+Morning Onco wait (h),6.440773937665636,1.0,162
+Morning Ortho wait (h),0.3716369041612767,0.25,20
