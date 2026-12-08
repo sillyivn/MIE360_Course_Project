@@ -1,0 +1,607 @@
+\documentclass[12pt]{article}
+\usepackage[letterpaper,margin=0.7in]{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+\usepackage{amsmath}
+\usepackage{setspace}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{xcolor}
+
+
+\newcommand{\red}[1]{\textcolor{red}{#1}}
+\newcommand{\gray}[1]{\textcolor{gray}{#1}}
+\newcommand{\blue}[1]{\textcolor{blue}{#1}}
+
+
+\usepackage{float}
+\newcommand{\reportfigure}[2]{%
+  \IfFileExists{figures/#1.png}{\includegraphics[width=#2\linewidth]{figures/#1.png}}%
+  {\fbox{\parbox{0.8\linewidth}{\centering Figure file missing: \texttt{\detokenize{#1.png}}}}}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\renewcommand{\arraystretch}{1.08}
+
+\begin{document}
+\begin{center}
+    \Large MIE 360: Systems Modelling and Simulation (Fall 2026)\\[5pt]
+    \Large Project Assignment\\[6pt]
+    \normalsize
+    \textbf{Group Members:}\\
+    Name 1 (Student No. 1)\\
+    Name 2 (Student No. 2)\\
+    Name 3 (Student No. 3)\\[0.5em]
+\end{center}
+\hrule
+\section*{Executive Summary}
+This project uses discrete-event simulation to evaluate inpatient bed availability and boarding times at a hospital with 12 wards and 356 beds. Bed requests are modelled using a non-stationary Poisson process, and treatment times depend on patient specialty. The base model estimates an overall mean boarding time of 4.695 hours, with Ward 9 (Oncology) experiencing the longest delays. Two operational changes are evaluated. Allowing Oncology patients to use Ward 8 reduces overall mean boarding time by 37.1\% in a paired experiment, although it increases waiting times for Orthopedic patients. A Kim--Nelson selection procedure identifies 14:00--16:00 as the preferred two-hour discharge window among 24 hourly alternatives. Independent confirmation estimates a reduction of only 0.012 hours (about 43 seconds) per patient relative to the current window. We recommend considering Oncology rerouting with safeguards for Orthopedic access; changing the discharge window alone is a lower priority.
+
+\section{Introduction}
+Patients requiring inpatient care after assessment in the Emergency Department (ED) must wait for an eligible bed. Boarding delays occur when demand exceeds available beds, including beds held by patients awaiting discharge approval or cleaning. The hospital treats nine specialties, with dedicated and shared wards and limited physician availability for discharge approvals.
+
+The objectives are to estimate current hospital performance, assess the effect of expanding Oncology ward eligibility, and identify a discharge approval period that minimizes overall boarding time. The model begins at the request for an inpatient bed and ends when the bed becomes available after discharge and cleaning. ED diagnosis and other upstream hospital operations are outside the scope of the model. Both alternatives are compared independently against the original operating policy.
+
+\section{Input Modelling}
+\subsection{Bed request arrivals}
+The arrival data contain 100 days of counts for 24 hourly intervals. A single constant-rate Poisson process is not appropriate because demand changes throughout the day. We therefore use a non-stationary Poisson process (NHPP) with a rate table, following the thinning method introduced in Lab 3 [2]. For hour $h$, the rate estimate is
+\[
+\widehat{\lambda}_h=\frac{1}{100}\sum_{d=1}^{100}N_{dh},
+\]
+where $N_{dh}$ is the number of requests observed during that hour on day $d$. We interpret the column labels as interval end times (e.g., 1am denotes midnight to 1am); this convention is an assumption because the handout does not specify it.
+
+The estimated rate ranges from 0.49 requests/hour at 05:00--06:00 to 5.55 requests/hour at 14:00--15:00, with a total expected 71.41 requests/day. The constant-rate chi-square statistic is 2456.21 ($p<0.001$). The pooled variance-to-mean ratio is 1.002 (approximate $p=0.932$), while adjacent-hour residual and daily lag-one correlations are $-0.022$ and $0.015$, respectively. These diagnostics support using Poisson counts with time-dependent rates, although they do not prove independence.
+
+Candidate arrival times are generated using exponential interarrival times with peak rate $\lambda_{\max}=5.55$. A candidate at time $t$ is accepted with probability $\widehat{\lambda}_{\lfloor t\bmod24\rfloor}/\lambda_{\max}$. The daily rate table repeats every 24 hours. Figure~\ref{fig:arrival} shows the estimated rate profile; Appendix A contains the rate table and validation plots.
+
+\begin{figure}[H]
+\centering
+\reportfigure{arrival_1}{0.76}
+\caption{Estimated hourly arrival rates from 100 days of data.}
+\label{fig:arrival}
+\end{figure}
+
+\subsection{Treatment times and other inputs}
+The treatment dataset contains 18,565 observations across five specialties. Exponential, Gamma, Lognormal, Weibull and Normal distributions were compared using maximum likelihood estimation, histograms, Q--Q plots, Akaike information criterion (AIC), and Kolmogorov--Smirnov (KS) distances. Non-Normal distributions were fitted with location fixed at zero. Normal fits implied negative treatment durations for 15.9--28.1\% of patients depending on the specialty, making them unsuitable.
+
+Lognormal distributions were selected for Cardiology and Respiratory because they better represent the strong right skew. Gamma distributions were chosen for Renal and Gastro-Endocrine; both provide better overall fits than the competing distributions. For Orthopedics, the Exponential distribution was chosen because Gamma and Weibull gave little improvement despite their additional parameter. The selected models minimize AIC within their respective candidate sets. We also performed parametric-bootstrap KS tests with 1,999 simulated samples and refitted each simulated sample before calculating its KS distance. None of the selected models was rejected at the 5\% level. The graphical comparisons and statistical diagnostics are provided in Appendix B.
+
+\begin{table}[H]
+\centering\small
+\caption{Treatment distributions and parameters (days). Lognormal parameters are for the underlying Normal; Gamma uses shape and scale.}
+\label{tab:treatment}
+\begin{tabular}{lllc}
+\toprule
+Specialty & Distribution & Parameters & Bootstrap KS $p$\\
+\midrule
+Surgery & Exponential & $\lambda=0.42370$ & Provided\\
+Cardiology & Lognormal & $\mu=0.57503,\ \sigma=0.98617$ & 0.3505\\
+General Medicine & Lognormal & $\mu=0.921,\ \sigma=0.949$ & Provided\\
+Orthopedic & Exponential & $\lambda=0.18212$ & 0.7615\\
+Gastro-Endocrine & Gamma & $a=0.84670,\ \theta=3.98630$ & 0.9875\\
+Oncology & Gamma & $a=0.612,\ \theta=9.689$ & Provided\\
+Neurology & Lognormal & $\mu=0.530,\ \sigma=1.133$ & Provided\\
+Renal Disease & Gamma & $a=0.51220,\ \theta=9.41678$ & 0.2195\\
+Respiratory & Lognormal & $\mu=0.54109,\ \sigma=1.13335$ & 0.2885\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The four supplied treatment distributions are taken from Table 3 of the project handout [1]. For SciPy, the Exponential scale is $1/\lambda$, Lognormal scale is $\exp(\mu)$ with shape $\sigma$, and Gamma parameters are shape and scale. For simulation, these are converted to Python's random sampling conventions and the sampled durations are converted from days to hours. Specialty is assigned according to the handout proportions, assumed independent of hour of arrival. Cleaning time is triangular with minimum 30, mode 45 and maximum 60 minutes; discharge approval is approximated as a deterministic 30 minutes because its small variability is unspecified.
+
+\section{Base Simulation Model}
+\subsection{Model logic}
+The model is implemented in Python using SimPy. Each ward has a bed resource with its assigned capacity and a separate physician resource with capacity five. Table~\ref{tab:eligibility} shows the original eligibility rules. The simulation starts empty at midnight. Patients do not abandon queues, transfer wards or receive priority over earlier arrivals.
+
+\begin{table}[H]
+\centering\small
+\caption{Ward capacities and eligible specialties in the base model.}
+\label{tab:eligibility}
+\begin{tabular}{rll|rll}
+\toprule
+Ward & Specialty & Beds & Ward & Specialty & Beds\\
+\midrule
+1 & General Medicine & 58 & 7 & Cardiology & 24\\
+2 & Neurology & 14 & 8 & Orthopedic & 70\\
+3 & Renal Disease & 27 & 9 & Oncology & 35\\
+4 & Neurology & 6 & 10 & Respiratory & 14\\
+5 & Gastro-Endocrine & 26 & 11 & Surgery/Cardiology & 24\\
+6 & Surgery & 34 & 12 & Surgery/Cardiology & 24\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For each bed request, the model samples specialty, treatment and cleaning durations. Routing is based on the patient's eligible wards: first maximize the number of free beds (capacity minus unavailable beds), then minimize queue length among tied wards, and finally select uniformly at random if still tied. The patient joins the assigned ward's first-in-first-out queue. Boarding time is measured from the request to the start of treatment.
+
+After treatment, the patient remains in the bed while waiting for physician approval. A physician is obtained from the ward's resource and the time of day is checked. Approval can start only during the daily two-hour window; if the resource is granted outside the window, the patient waits until the next opening. Identical physicians are reserved in FIFO order. Approvals that begin before closing are allowed to finish afterward, while approvals cannot start exactly at closing. The baseline window is 15:00--17:00.
+
+The patient leaves upon completion of approval, but the bed remains unavailable during cleaning. Cleaner capacity is assumed unlimited, as specified in the handout. Only after the cleaning timeout does the patient process release the bed resource. This prevents a bed from being assigned to a new patient while it is being cleaned.
+
+\subsection{Performance measurement and verification}
+Waiting times are recorded for requests arriving during the measurement interval. Overall mean wait is calculated at patient level rather than averaging ward means. The morning cohort includes requests at or after 09:00 and before 12:00. The Oncology fraction is the number of Oncology requests waiting strictly more than five hours divided by the total Oncology requests. Requests still waiting at the end of the interval are followed until admission to avoid excluding long waiting times.
+
+Queue length and utilization are measured as time-weighted state averages over the measurement interval. For ward $w$ with $B_w$ beds and measurement duration $T$,
+\[
+\overline{Q}_w=\frac{1}{T}\int Q_w(t)\,dt,\qquad
+U_w=\frac{1}{B_wT}\int O_w(t)\,dt.
+\]
+Here $O_w(t)$ counts beds occupied by patients, including those awaiting approval. We additionally track unavailable utilization, which includes beds being cleaned. Areas are updated at each state change and clipped to the measurement interval.
+
+Verification tests checked routing and tied decisions, discharge-window boundaries (including midnight), physician capacity, cleaning and bed release, queue and utilization calculations, end-of-run follow-up, and the Oncology treatment penalty. Flow conservation checks ensure that requests equal waiting plus admitted patients, admissions equal occupied plus discharged patients, and bed capacity is never exceeded. The short model verification and scenario smoke tests passed. These tests verify model logic, but independent real-hospital output data were not provided for external validation.
+
+\subsection{Experimental design}
+We used independent replications with warm-up deletion because an empty initial hospital is not representative of long-run operation. Patient boarding time was selected as the primary warm-up diagnostic because it is the main outcome and may stabilize more slowly than utilization. The initial 20-replication, 420-day pilot suggested a deletion of 252 days. A new 20-replication, 840-day pilot showed that the late-period mean was 1.639 hours lower than days 252--419 (95\% CI $[-3.068,-0.209]$), so the earlier choice was rejected.
+
+The ensemble means were plotted in 28-day blocks and smoothed using a three-block rolling mean. Based on the plots and late-period comparisons, 504 days was selected as a conservative warm-up. The difference between days 672--839 and 504--671 was $-0.160$ hours (95\% CI $[-1.213,0.893]$). Although the CI includes zero, it exceeds the practical equivalence band of $\pm0.658$ hours. The late queue drift was at most 0.012 patients/day in absolute value. Therefore, the warm-up is supported by the diagnostics but residual initialization bias cannot be ruled out (Appendix C).
+
+A measurement period of 5,040 days was chosen, ten times the warm-up period. Each replication starts with a fresh environment and distinct random seed. A 20-replication precision pilot estimates the output standard deviations. For a metric with sample standard deviation $s$ and target half-width $e$, the required sample size is found by increasing $n$ until
+\[
+t_{0.975,n-1}\frac{s}{\sqrt n}\leq e.
+\]
+The target is 2\% of the estimated mean for overall and morning waiting time. For other waiting-time, queue and proportion metrics, absolute floors of 0.10 hours, 0.10 patients and 0.005 (0.5 percentage points), respectively, avoid disproportionately large replication counts for small estimates. Morning Respiratory waiting time was the limiting metric (pilot mean 8.1521 h, target half-width 0.1630 h), requiring 1,197 replications. An independent fixed sample of 1,197 was used for production, and all 48 required metrics met the selected precision targets.
+
+\subsection{Baseline results}
+Tables~\ref{tab:wards} and \ref{tab:morning} report the baseline means and 95\% Student-$t$ confidence intervals. Ward 9 has the highest average queue, waiting time and occupied utilization. Its average waiting time of 32.890 hours is much higher than the system average of 4.695 hours. Furthermore, 46.129\% of Oncology patients wait more than five hours. Ward 4 (Neurology) and Ward 10 (Respiratory) also experience substantial delays.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Baseline ward performance: mean [95\% CI].}
+\label{tab:wards}
+\begin{tabular}{rlll}
+\toprule
+Ward & Wait (h) & Queue (patients) & Occupied (\%) \\
+\midrule
+1 & 3.309 [3.273, 3.345] & 1.576 [1.559, 1.593] & 86.56 [86.53, 86.59] \\
+2 & 4.109 [4.050, 4.168] & 0.531 [0.523, 0.538] & 81.33 [81.28, 81.37] \\
+3 & 1.135 [1.113, 1.157] & 0.169 [0.166, 0.172] & 69.76 [69.71, 69.80] \\
+4 & 14.349 [14.175, 14.523] & 0.710 [0.701, 0.719] & 72.77 [72.69, 72.84] \\
+5 & 7.779 [7.700, 7.858] & 1.852 [1.833, 1.871] & 84.24 [84.20, 84.28] \\
+6 & 0.225 [0.223, 0.226] & 0.094 [0.093, 0.094] & 83.07 [83.06, 83.09] \\
+7 & 0.431 [0.428, 0.434] & 0.105 [0.104, 0.106] & 81.10 [81.08, 81.12] \\
+8 & 1.963 [1.938, 1.987] & 0.818 [0.808, 0.828] & 84.93 [84.90, 84.96] \\
+9 & 32.890 [32.343, 33.437] & 6.856 [6.741, 6.971] & 91.26 [91.21, 91.32] \\
+10 & 8.383 [8.269, 8.497] & 0.998 [0.984, 1.012] & 75.72 [75.65, 75.78] \\
+11 & 0.491 [0.487, 0.494] & 0.130 [0.129, 0.131] & 82.24 [82.22, 82.26] \\
+12 & 0.491 [0.487, 0.494] & 0.130 [0.129, 0.131] & 82.24 [82.22, 82.25] \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[htbp]
+\centering
+\small
+\caption{Baseline morning arrivals (09:00--12:00) and system-wide measures: mean [95\% CI].}
+\label{tab:morning}
+\begin{tabular}{ll}
+\toprule
+Measure & Estimate [95\% CI] \\
+\midrule
+All specialties & 4.503 [4.463, 4.543] \\
+Surg & 0.513 [0.509, 0.516] \\
+Card & 0.582 [0.579, 0.586] \\
+Gen\_Med & 3.013 [2.980, 3.046] \\
+Ortho & 1.788 [1.766, 1.810] \\
+Gastro\_Endo & 7.065 [6.988, 7.142] \\
+Onco & 31.426 [30.885, 31.968] \\
+Neuro & 7.025 [6.931, 7.119] \\
+Renal & 1.033 [1.012, 1.054] \\
+Respi & 7.757 [7.642, 7.871] \\
+Overall boarding wait (h) & 4.695 [4.654, 4.735] \\
+Oncology waits $>$5h (\%) & 46.129 [45.852, 46.407] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The baseline table uses the archived production experiment. When the checkpoint was loaded on the current machine, the notebook reported differences in the stored treatment-model parameters and Python version. The original input data hashes and model code hash were unchanged. We retain these results as historical estimates and use newly generated matched baseline/alternative runs for both scenario comparisons, rather than combining results from different environments. The exact treatment-parameter differences should be reconciled before claiming exact reproducibility of the archived baseline.
+
+\section{Scenario Analysis}
+\subsection{Scenario 1: Comparing Two Alternatives}
+The first alternative permits Oncology patients to be routed to Ward 8 as well as Ward 9 using the original routing priorities. Oncology patients assigned to Ward 8 have their sampled treatment duration multiplied by 1.05. All other treatment times, ward capacities, physician resources and the original discharge window remain unchanged.
+
+Common random numbers (CRN) are used to reduce the variance of differences between policies. Each matched pair shares the same replication seed, and separate random streams are maintained for arrivals, specialty, treatment, cleaning and routing. Treatment and cleaning durations are sampled before routing, so changes in queueing do not alter the underlying patient inputs. Routing can differ between policies. Positive correlation between paired outputs reduces $\mathrm{Var}(A-B)=\mathrm{Var}(A)+\mathrm{Var}(B)-2\mathrm{Cov}(A,B)$.
+
+A pilot of 20 matched pairs estimated the standard deviation of each paired difference. The six primary metrics were assigned absolute half-width targets: 0.10 h for overall waiting, 0.5 percentage points for the Oncology fraction, 1 h for Ward 8, Ward 9 and morning Oncology waiting, and 0.25 h for morning Orthopedic waiting. These targets were selected to resolve operationally relevant changes. The Oncology fraction required the most pairs (280), so an independent fixed production sample of 280 pairs (560 simulations) was used. Both scenarios retain the original warm-up and measurement periods.
+
+For each output, $D_i=A_i-B_i$ is the alternative result minus its matched baseline result. A paired 95\% confidence interval for the expected difference is
+\[
+\overline D\ \pm\ t_{0.975,n-1}\frac{s_D}{\sqrt n}.
+\]
+Table~\ref{tab:s1} reports the main comparisons. Negative waiting-time differences indicate improvement. Complete paired outputs are in Appendix D.
+\begin{table}[htbp]
+\centering
+\small
+\caption{Scenario 1 matched comparisons (280 pairs). Differences are alternative minus baseline; percentage differences are percentage points.}
+\label{tab:s1}
+\begin{tabular}{lrrrr}
+\toprule
+Measure & Baseline & Alternative & $\bar D$ & 95\% CI for $D$ \\
+\midrule
+Overall wait (h) & 4.777 & 3.006 & -1.772 & [-1.845, -1.698] \\
+Morning wait (h) & 4.585 & 2.854 & -1.731 & [-1.806, -1.657] \\
+Oncology wait $>$5 h (\%) & 46.484 & 4.765 & -41.719 & [-42.202, -41.236] \\
+Morning Orthopedic wait (h) & 1.851 & 5.051 & +3.200 & [3.152, 3.247] \\
+Morning Oncology wait (h) & 32.378 & 1.254 & -31.124 & [-32.194, -30.054] \\
+Ward 8 wait (h) & 2.024 & 5.234 & +3.210 & [3.164, 3.256] \\
+Ward 8 queue & 0.843 & 2.360 & +1.516 & [1.494, 1.538] \\
+Ward 8 occupancy (\%) & 84.971 & 92.866 & +7.895 & [7.863, 7.927] \\
+Ward 9 wait (h) & 33.763 & 1.437 & -32.326 & [-33.391, -31.261] \\
+Ward 9 queue & 7.039 & 0.251 & -6.789 & [-7.013, -6.565] \\
+Ward 9 occupancy (\%) & 91.299 & 76.194 & -15.105 & [-15.167, -15.043] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Overall mean wait decreases from 4.777 to 3.006 hours (37.1\%, or about 106 minutes per patient). The Oncology fraction waiting more than five hours decreases by 41.719 percentage points, while Ward 9 mean waiting time decreases by 32.326 hours. The Ward 9 queue and utilization also decrease considerably. The trade-off is an increase in Ward 8 occupancy from 84.97\% to 92.87\% and an increase of about 3.20 hours in morning Orthopedic waiting time. Other wards experience little change.
+
+The six primary paired intervals exclude zero at the individual 95\% confidence level. Four of six precision targets are achieved. The half-widths for Ward 9 and morning Oncology wait are 1.065 and 1.070 hours respectively, slightly greater than the selected 1-hour target. These intervals nevertheless show substantial reductions. We report the fixed-sample results without extending the experiment after observing the final intervals.
+
+\subsection{Scenario 2: Reducing Waiting Times}
+The second alternative retains the original ward routing and five physicians per ward, but changes the start time of the common two-hour discharge window. We compare 24 hourly start times from 00:00 through 23:00, including the current start of 15:00. Hourly resolution covers the entire day with a manageable candidate set and represents a practical staffing schedule; it does not guarantee a continuous-time optimum.
+
+The Kim--Nelson (KN) fully sequential ranking-and-selection procedure follows the method in Lab 5 [2, 3]. We chose $n_0=20$ initial replications for each alternative, $\alpha=0.05$ (a 95\% probability-of-correct-selection target under KN assumptions), and an indifference zone $\delta=0.10$ hours. Six minutes is the smallest difference we chose to distinguish reliably for operational purposes. The objective is minimizing overall patient boarding time.
+
+The same random streams are used across alternatives for each replication index. Let $\bar X_i(r)$ denote the sample mean of alternative $i$ after $r$ replications, and let $S_{ij}^2$ be the sample variance of paired differences in the initial $n_0$ replications. For $k=24$ alternatives, the screening constants are
+\[
+\eta=\tfrac12\left[\left(\frac{2\alpha}{k-1}\right)^{-2/(n_0-1)}-1\right],
+\qquad h^2=2\eta(n_0-1),
+\]
+\[
+W_{ij}(r)=\max\left(0,\frac{\delta}{2r}
+\left(\frac{h^2S_{ij}^2}{\delta^2}-r\right)\right).
+\]
+An alternative $i$ is eliminated if $\bar X_i(r)-\bar X_j(r)>W_{ij}(r)$ for any competing alternative $j$. If more than one survives, one additional matched replication is generated for each survivor and screening is repeated. The implementation also handles exact ties at the finite stopping bound. The procedure terminates with one selected alternative; it does not require a predetermined total of 1,000 replications.
+
+\begin{figure}[H]
+\centering
+\reportfigure{kn}{0.86}
+\caption{Mean boarding time by discharge start hour using the 20 initial matched replications per candidate.}
+\label{fig:kn}
+\end{figure}
+
+The procedure selected the 14:00--16:00 window after the initial screening round: all 23 other alternatives were eliminated at round 20. A total of 480 selection simulations were required. The selected window's sample mean was 4.8237 hours, compared with 4.8359 hours for the original 15:00--17:00 window. The adjacent 13:00--15:00 window had a similar mean of 4.8273 hours. The strong correlation between outputs under shared random inputs allows the KN screening boundaries to shrink rapidly. Appendix E reports all candidate results.
+
+We performed an independent confirmation experiment with 30 matched pairs to avoid evaluating the selected policy solely on the observations used for selection. Table~\ref{tab:confirm} reports the comparison. The reduction is statistically distinguishable from zero, but is smaller than the six-minute indifference zone and represents only about 0.25\% of the current mean.
+
+\begin{table}[H]
+\centering\small
+\caption{Scenario 2 independent confirmation (30 matched pairs).}
+\label{tab:confirm}
+\begin{tabular}{lrl}
+\toprule
+Measure & Mean (h) & 95\% CI (h)\\
+\midrule
+Current window (15:00--17:00) & 4.8696 & [4.5852, 5.1540]\\
+Selected window (14:00--16:00) & 4.8576 & [4.5732, 5.1421]\\
+Paired difference & $-0.0120$ & [$-0.0167$, $-0.0072$]\\
+\bottomrule
+\end{tabular}
+\end{table}
+The marginal intervals are relatively wide but the matched difference has half-width 0.0047 hours because the paired correlation is 0.9999. This illustrates why paired inference is more informative than comparing the overlap of the individual intervals.
+
+\section{Results and Discussion}
+The base model identifies Oncology as the main bottleneck. Allowing Oncology patients access to an additional ward substantially reduces congestion and produces the largest system-wide improvement of the two policies. However, the improvement is not uniform: sharing Ward 8 increases delays for Orthopedic patients and places additional pressure on its beds. An implementation decision should therefore consider both overall performance and specialty-specific service levels. We would recommend piloting the change while monitoring Orthopedic waiting times and evaluating a reserved-bed or threshold-based policy if the impact is unacceptable.
+
+Moving discharge approvals one hour earlier yields a much smaller improvement. Discharge timing affects when cleaned beds become available relative to daily demand, which explains the smoother pattern across start times. The selected window is preferable if physician schedules can be changed without meaningful costs; otherwise, retaining the current window is reasonable. The near-tie between neighboring afternoon windows also means the precise start time should not be interpreted as a uniquely important clinical finding.
+
+The model assumes stationary daily arrival rates across days, constant specialty proportions, independent patient inputs conditional on specialty, deterministic discharge approvals, no abandonment or ward transfers, and sufficient cleaners. These assumptions simplify the hospital and may omit weekday variation, clinical priorities and staffing constraints. Warm-up evidence is not a proof of steady state for every alternative. The KN guarantee is conditional on its statistical assumptions and candidate set; selection was performed on an hourly grid. The two scenarios were evaluated independently, so their benefits cannot be added without a combined-policy experiment. We also distinguish the archived baseline from the fresh paired baselines used in the scenarios. No real-world validation data were available to assess external predictive accuracy.
+
+\section{Conclusion}
+The simulation suggests that changing Oncology routing offers a much larger reduction in boarding time than shifting the daily discharge period. Expanding Oncology eligibility to Ward 8 reduces overall average waiting by approximately 37\%, but worsens Orthopedic access. A controlled rollout with specialty-level monitoring is recommended before adopting the policy broadly. The best hourly discharge window under the original routing is 14:00--16:00, although its practical benefit is limited. Future work should evaluate combined policies, conditional routing rules, sensitivity to the warm-up period and staffing assumptions, and shorter increments around the selected discharge window if operationally justified.
+
+\section*{References}
+\begin{enumerate}[leftmargin=*,label={[\arabic*]},nosep]
+\item MIE 360. (2026). \textit{Systems Modelling and Simulation: Project Assignment and Grading Rubric}. University of Toronto.
+\item MIE 360. (2026). \textit{Lab 1--5 demonstration notebooks and KN selection code}. Course-provided materials, University of Toronto.
+\item Kim, S.-H., \& Nelson, B. L. (2001). A fully sequential procedure for indifference-zone selection in simulation. \textit{ACM Transactions on Modeling and Computer Simulation, 11}(3), 251--273.
+\end{enumerate}
+
+\clearpage
+\section*{Appendix}
+\subsection*{A. Arrival modelling}
+\begin{table}[htbp]
+\centering
+\small
+\caption{Hourly rate table (requests/hour).}
+\label{tab:rates}
+\begin{tabular}{lr|lr}
+\toprule
+Interval & Rate & Interval & Rate \\
+\midrule
+00:00--01:00 & 1.61 & 12:00--13:00 & 4.25 \\
+01:00--02:00 & 1.25 & 13:00--14:00 & 4.86 \\
+02:00--03:00 & 0.98 & 14:00--15:00 & 5.55 \\
+03:00--04:00 & 0.67 & 15:00--16:00 & 5.42 \\
+04:00--05:00 & 0.53 & 16:00--17:00 & 5.15 \\
+05:00--06:00 & 0.49 & 17:00--18:00 & 5.36 \\
+06:00--07:00 & 0.95 & 18:00--19:00 & 4.73 \\
+07:00--08:00 & 1.24 & 19:00--20:00 & 4.87 \\
+08:00--09:00 & 1.68 & 20:00--21:00 & 4.14 \\
+09:00--10:00 & 2.48 & 21:00--22:00 & 3.52 \\
+10:00--11:00 & 2.73 & 22:00--23:00 & 3.02 \\
+11:00--12:00 & 3.73 & 23:00--00:00 & 2.20 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering\reportfigure{arrival_2}{0.53}
+\caption{Comparison of hourly sample means and variances against the Poisson mean--variance relationship.}\end{figure}
+\begin{figure}[H]\centering\reportfigure{arrival_validation_1}{0.75}
+\caption{Simulated versus observed arrival rates under NHPP thinning.}\end{figure}
+\clearpage
+\subsection*{B. Treatment distribution diagnostics}
+
+\begin{figure}[H]\centering\reportfigure{hist_1}{0.83}
+\caption{Cardiology: observed and fitted density comparisons.}\end{figure}
+\begin{figure}[H]\centering\reportfigure{qq_1}{0.9}
+\caption{Cardiology: candidate distribution Q--Q plots.}\end{figure}
+\clearpage
+
+\begin{figure}[H]\centering\reportfigure{hist_2}{0.83}
+\caption{Gastro-Endocrine: observed and fitted density comparisons.}\end{figure}
+\begin{figure}[H]\centering\reportfigure{qq_2}{0.9}
+\caption{Gastro-Endocrine: candidate distribution Q--Q plots.}\end{figure}
+\clearpage
+
+\begin{figure}[H]\centering\reportfigure{hist_3}{0.83}
+\caption{Orthopedic: observed and fitted density comparisons.}\end{figure}
+\begin{figure}[H]\centering\reportfigure{qq_3}{0.9}
+\caption{Orthopedic: candidate distribution Q--Q plots.}\end{figure}
+\clearpage
+
+\begin{figure}[H]\centering\reportfigure{hist_4}{0.83}
+\caption{Renal Disease: observed and fitted density comparisons.}\end{figure}
+\begin{figure}[H]\centering\reportfigure{qq_4}{0.9}
+\caption{Renal Disease: candidate distribution Q--Q plots.}\end{figure}
+\clearpage
+
+\begin{figure}[H]\centering\reportfigure{hist_5}{0.83}
+\caption{Respiratory: observed and fitted density comparisons.}\end{figure}
+\begin{figure}[H]\centering\reportfigure{qq_5}{0.9}
+\caption{Respiratory: candidate distribution Q--Q plots.}\end{figure}
+\clearpage
+
+\subsection*{C. Warm-up and replication planning evidence}
+\begin{figure}[H]\centering\reportfigure{warmup}{0.95}
+\caption{Extended warm-up pilot: ensemble waiting-time means, confidence bands and smoothed mean; vertical line at day 504.}\end{figure}
+\begin{figure}[H]\centering\reportfigure{ward_queues}{0.95}
+\caption{Extended warm-up pilot: smoothed ward queue snapshots; vertical line at the earlier 252-day proposal.}\end{figure}
+\clearpage
+\begin{table}[htbp]
+\centering
+\small
+\caption{Extended warm-up pilot comparisons.}
+\label{tab:warmup}
+\begin{tabular}{lrl}
+\toprule
+Period or difference & Mean (h) & 95\% CI (h) \\
+\midrule
+Days 252--419 & 5.5710 & [4.3017, 6.8403] \\
+Days 504--671 & 4.0918 & [3.2289, 4.9546] \\
+Days 672--839 & 3.9322 & [3.3969, 4.4675] \\
+Late minus days 252--419 & -1.6388 & [-3.0682, -0.2094] \\
+Late minus days 504--671 & -0.1596 & [-1.2125, 0.8933] \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[htbp]
+\centering
+\small
+\caption{Five largest baseline replication requirements from the saved pilot.}
+\label{tab:precision}
+\begin{tabular}{lrrrr}
+\toprule
+Metric & Mean & Pilot HW & Target HW & Required $n$ \\
+\midrule
+Morning Respiratory wait & 8.1521 & 1.3452 & 0.1630 & 1197 \\
+Ward 10 wait & 8.8376 & 1.2852 & 0.1768 & 930 \\
+Morning Neurology wait & 7.4381 & 0.9934 & 0.1488 & 785 \\
+Ward 2 wait & 4.2931 & 0.5969 & 0.1000 & 628 \\
+Ward 4 wait & 14.6791 & 1.6952 & 0.2936 & 588 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[htbp]
+\centering
+\small
+\caption{Baseline bed unavailability including cleaning: mean [95\% CI].}
+\label{tab:unavail}
+\begin{tabular}{rl}
+\toprule
+Ward & Unavailable (\%) \\
+\midrule
+1 & 87.18 [87.15, 87.21] \\
+2 & 82.02 [81.98, 82.06] \\
+3 & 70.17 [70.12, 70.22] \\
+4 & 73.39 [73.31, 73.46] \\
+5 & 84.93 [84.89, 84.96] \\
+6 & 83.99 [83.98, 84.01] \\
+7 & 81.86 [81.84, 81.88] \\
+8 & 85.37 [85.34, 85.40] \\
+9 & 91.71 [91.66, 91.76] \\
+10 & 76.35 [76.29, 76.42] \\
+11 & 83.06 [83.05, 83.08] \\
+12 & 83.06 [83.04, 83.08] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\clearpage
+\subsection*{D. Oncology routing paired experiment}
+\begin{table}[htbp]
+\centering
+\small
+\caption{Scenario 1 pilot precision planning (20 pairs). Fraction is expressed on the 0--1 scale.}
+\label{tab:s1pilot}
+\begin{tabular}{lrrr}
+\toprule
+Metric & Paired SD & Target HW & Required pairs \\
+\midrule
+Overall wait (h) & 0.4511 & 0.100 & 81 \\
+Oncology fraction $>$5h & 0.0424 & 0.005 & 280 \\
+Ward 8 wait (h) & 0.3996 & 1.000 & 20 \\
+Ward 9 wait (h) & 6.4913 & 1.000 & 165 \\
+Morning Onco wait (h) & 6.4408 & 1.000 & 162 \\
+Morning Ortho wait (h) & 0.3716 & 0.250 & 20 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\clearpage
+\begin{table}[htbp]
+\centering
+\small
+\caption{Full Scenario 1 paired outputs (1/3). Utilizations and fractions are percentages; differences are percentage points.}
+\label{tab:allpairs1}
+\begin{tabular}{lrrrr}
+\toprule
+Metric & Base & Alternative & Diff. & 95\% CI \\
+\midrule
+Overall wait (h) & 4.7772 & 3.0055 & -1.7716 & [-1.8453, -1.6980] \\
+Morning wait (h) & 4.5853 & 2.8539 & -1.7314 & [-1.8055, -1.6573] \\
+Oncology fraction $>$5h & 46.4842 & 4.7649 & -41.7193 & [-42.2021, -41.2365] \\
+Morning Surg wait (h) & 0.5120 & 0.5110 & -0.0010 & [-0.0024, 0.0005] \\
+Morning Card wait (h) & 0.5791 & 0.5797 & +0.0006 & [-0.0013, 0.0025] \\
+Morning Gen\_Med wait (h) & 3.0262 & 3.0262 & +0.0000 & [0.0000, 0.0000] \\
+Morning Ortho wait (h) & 1.8510 & 5.0507 & +3.1997 & [3.1525, 3.2468] \\
+Morning Gastro\_Endo wait (h) & 7.0949 & 7.0949 & +0.0000 & [0.0000, 0.0000] \\
+Morning Onco wait (h) & 32.3778 & 1.2536 & -31.1241 & [-32.1940, -30.0543] \\
+Morning Neuro wait (h) & 7.0458 & 7.0679 & +0.0220 & [-0.0151, 0.0591] \\
+Morning Renal wait (h) & 1.0589 & 1.0589 & +0.0000 & [0.0000, 0.0000] \\
+Morning Respi wait (h) & 7.7855 & 7.7855 & +0.0000 & [0.0000, 0.0000] \\
+Ward 1 wait (h) & 3.3193 & 3.3193 & +0.0000 & [0.0000, 0.0000] \\
+Ward 1 queue & 1.5805 & 1.5805 & +0.0000 & [0.0000, 0.0000] \\
+Ward 1 occupied utilization & 86.5571 & 86.5571 & +0.0000 & [0.0000, 0.0000] \\
+Ward 1 unavailable utilization & 87.1727 & 87.1727 & +0.0000 & [0.0000, 0.0000] \\
+Ward 2 wait (h) & 4.1664 & 4.1692 & +0.0027 & [-0.0100, 0.0155] \\
+Ward 2 queue & 0.5375 & 0.5378 & +0.0003 & [-0.0012, 0.0018] \\
+Ward 2 occupied utilization & 81.3468 & 81.3501 & +0.0033 & [-0.0112, 0.0178] \\
+Ward 2 unavailable utilization & 82.0379 & 82.0411 & +0.0032 & [-0.0109, 0.0173] \\
+\bottomrule
+\end{tabular}
+\end{table}
+\clearpage
+\begin{table}[htbp]
+\centering
+\small
+\caption{Full Scenario 1 paired outputs (2/3). Utilizations and fractions are percentages; differences are percentage points.}
+\label{tab:allpairs2}
+\begin{tabular}{lrrrr}
+\toprule
+Metric & Base & Alternative & Diff. & 95\% CI \\
+\midrule
+Ward 3 wait (h) & 1.1703 & 1.1703 & +0.0000 & [0.0000, 0.0000] \\
+Ward 3 queue & 0.1745 & 0.1745 & +0.0000 & [0.0000, 0.0000] \\
+Ward 3 occupied utilization & 69.8603 & 69.8603 & +0.0000 & [0.0000, 0.0000] \\
+Ward 3 unavailable utilization & 70.2739 & 70.2739 & +0.0000 & [0.0000, 0.0000] \\
+Ward 4 wait (h) & 14.4946 & 14.4869 & -0.0077 & [-0.0631, 0.0477] \\
+Ward 4 queue & 0.7180 & 0.7178 & -0.0003 & [-0.0020, 0.0015] \\
+Ward 4 occupied utilization & 72.7404 & 72.7326 & -0.0078 & [-0.0414, 0.0259] \\
+Ward 4 unavailable utilization & 73.3592 & 73.3515 & -0.0077 & [-0.0404, 0.0250] \\
+Ward 5 wait (h) & 7.8214 & 7.8214 & +0.0000 & [0.0000, 0.0000] \\
+Ward 5 queue & 1.8630 & 1.8630 & +0.0000 & [0.0000, 0.0000] \\
+Ward 5 occupied utilization & 84.1981 & 84.1981 & +0.0000 & [0.0000, 0.0000] \\
+Ward 5 unavailable utilization & 84.8849 & 84.8849 & +0.0000 & [0.0000, 0.0000] \\
+Ward 6 wait (h) & 0.2237 & 0.2235 & -0.0002 & [-0.0005, 0.0002] \\
+Ward 6 queue & 0.0933 & 0.0932 & -0.0001 & [-0.0002, 0.0000] \\
+Ward 6 occupied utilization & 83.0788 & 83.0833 & +0.0045 & [-0.0004, 0.0094] \\
+Ward 6 unavailable utilization & 83.9989 & 84.0031 & +0.0042 & [-0.0005, 0.0090] \\
+Ward 7 wait (h) & 0.4277 & 0.4286 & +0.0009 & [-0.0002, 0.0019] \\
+Ward 7 queue & 0.1040 & 0.1041 & +0.0001 & [-0.0001, 0.0004] \\
+Ward 7 occupied utilization & 81.1094 & 81.1123 & +0.0029 & [-0.0030, 0.0088] \\
+Ward 7 unavailable utilization & 81.8691 & 81.8714 & +0.0023 & [-0.0033, 0.0078] \\
+\bottomrule
+\end{tabular}
+\end{table}
+\clearpage
+\begin{table}[htbp]
+\centering
+\small
+\caption{Full Scenario 1 paired outputs (3/3). Utilizations and fractions are percentages; differences are percentage points.}
+\label{tab:allpairs3}
+\begin{tabular}{lrrrr}
+\toprule
+Metric & Base & Alternative & Diff. & 95\% CI \\
+\midrule
+Ward 8 wait (h) & 2.0236 & 5.2337 & +3.2102 & [3.1643, 3.2561] \\
+Ward 8 queue & 0.8434 & 2.3595 & +1.5161 & [1.4945, 1.5377] \\
+Ward 8 occupied utilization & 84.9714 & 92.8664 & +7.8950 & [7.8627, 7.9273] \\
+Ward 8 unavailable utilization & 85.4178 & 93.3493 & +7.9316 & [7.8991, 7.9640] \\
+Ward 9 wait (h) & 33.7629 & 1.4371 & -32.3258 & [-33.3907, -31.2609] \\
+Ward 9 queue & 7.0394 & 0.2505 & -6.7888 & [-7.0130, -6.5647] \\
+Ward 9 occupied utilization & 91.2989 & 76.1940 & -15.1049 & [-15.1672, -15.0426] \\
+Ward 9 unavailable utilization & 91.7454 & 76.5673 & -15.1781 & [-15.2406, -15.1155] \\
+Ward 10 wait (h) & 8.4332 & 8.4332 & +0.0000 & [0.0000, 0.0000] \\
+Ward 10 queue & 1.0038 & 1.0038 & +0.0000 & [0.0000, 0.0000] \\
+Ward 10 occupied utilization & 75.7202 & 75.7202 & +0.0000 & [0.0000, 0.0000] \\
+Ward 10 unavailable utilization & 76.3574 & 76.3574 & +0.0000 & [0.0000, 0.0000] \\
+Ward 11 wait (h) & 0.4892 & 0.4882 & -0.0010 & [-0.0021, 0.0001] \\
+Ward 11 queue & 0.1296 & 0.1295 & -0.0001 & [-0.0004, 0.0001] \\
+Ward 11 occupied utilization & 82.2483 & 82.2391 & -0.0092 & [-0.0144, -0.0039] \\
+Ward 11 unavailable utilization & 83.0763 & 83.0679 & -0.0083 & [-0.0131, -0.0035] \\
+Ward 12 wait (h) & 0.4898 & 0.4883 & -0.0015 & [-0.0025, -0.0005] \\
+Ward 12 queue & 0.1298 & 0.1295 & -0.0004 & [-0.0006, -0.0001] \\
+Ward 12 occupied utilization & 82.2435 & 82.2438 & +0.0004 & [-0.0048, 0.0055] \\
+Ward 12 unavailable utilization & 83.0718 & 83.0723 & +0.0005 & [-0.0042, 0.0052] \\
+\bottomrule
+\end{tabular}
+\end{table}
+\clearpage
+
+\subsection*{E. Discharge-window selection results}
+\begin{table}[htbp]
+\centering
+\small
+\caption{All 24 discharge-window candidates, evaluated on the same 20 seeds.}
+\label{tab:knall}
+\begin{tabular}{lrrl}
+\toprule
+Window & Replications & Wait (h) & Status \\
+\midrule
+00:00--02:00 & 20 & 5.2918 & Eliminated \\
+01:00--03:00 & 20 & 5.3097 & Eliminated \\
+02:00--04:00 & 20 & 5.3100 & Eliminated \\
+03:00--05:00 & 20 & 5.2946 & Eliminated \\
+04:00--06:00 & 20 & 5.2658 & Eliminated \\
+05:00--07:00 & 20 & 5.2219 & Eliminated \\
+06:00--08:00 & 20 & 5.1698 & Eliminated \\
+07:00--09:00 & 20 & 5.1113 & Eliminated \\
+08:00--10:00 & 20 & 5.0489 & Eliminated \\
+09:00--11:00 & 20 & 4.9899 & Eliminated \\
+10:00--12:00 & 20 & 4.9343 & Eliminated \\
+11:00--13:00 & 20 & 4.8880 & Eliminated \\
+12:00--14:00 & 20 & 4.8490 & Eliminated \\
+13:00--15:00 & 20 & 4.8273 & Eliminated \\
+14:00--16:00 & 20 & 4.8237 & Selected \\
+15:00--17:00 & 20 & 4.8359 & Eliminated \\
+16:00--18:00 & 20 & 4.8644 & Eliminated \\
+17:00--19:00 & 20 & 4.9027 & Eliminated \\
+18:00--20:00 & 20 & 4.9543 & Eliminated \\
+19:00--21:00 & 20 & 5.0168 & Eliminated \\
+20:00--22:00 & 20 & 5.0783 & Eliminated \\
+21:00--23:00 & 20 & 5.1491 & Eliminated \\
+22:00--00:00 & 20 & 5.2106 & Eliminated \\
+23:00--01:00 & 20 & 5.2618 & Eliminated \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\clearpage
+\subsection*{Contributions Table}
+\noindent Each group member must briefly describe their main project contributions in the table below. All members must review and sign the completed table before submission.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{|m{2.8cm}|m{2.5cm}|m{7.0cm}|m{2.8cm}|}
+\hline
+\textbf{Group \newline Member} & \textbf{Student No.} & \textbf{Contributions} & \textbf{Signature}\\
+\hline
+Name 1 & Student No. 1 & \rule{0pt}{2.5cm} & \\
+\hline
+Name 2 & Student No. 2 & \rule{0pt}{2.5cm} & \\
+\hline
+Name 3 & Student No. 3 & \rule{0pt}{2.5cm} & \\
+\hline
+\end{tabular}
+\end{table}
+\end{document}
