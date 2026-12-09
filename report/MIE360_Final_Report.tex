@@ -18,9 +18,6 @@
 
 
 \usepackage{float}
-\newcommand{\reportfigure}[2]{%
-  \IfFileExists{figures/#1.png}{\includegraphics[width=#2\linewidth]{figures/#1.png}}%
-  {\fbox{\parbox{0.8\linewidth}{\centering Figure file missing: \texttt{\detokenize{#1.png}}}}}}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{3pt}
 \renewcommand{\arraystretch}{1.08}
@@ -58,7 +55,7 @@ Candidate arrival times are generated using exponential interarrival times with 
 
 \begin{figure}[H]
 \centering
-\reportfigure{arrival_1}{0.76}
+\includegraphics[width=0.76\linewidth]{figures/arrival_1.png}
 \caption{Estimated hourly arrival rates from 100 days of data.}
 \label{fig:arrival}
 \end{figure}
@@ -194,7 +191,7 @@ Oncology waits $>$5h (\%) & 46.129 [45.852, 46.407] \\
 \end{tabular}
 \end{table}
 
-The baseline table uses the archived production experiment. When the checkpoint was loaded on the current machine, the notebook reported differences in the stored treatment-model parameters and Python version. The original input data hashes and model code hash were unchanged. We retain these results as historical estimates and use newly generated matched baseline/alternative runs for both scenario comparisons, rather than combining results from different environments. The exact treatment-parameter differences should be reconciled before claiming exact reproducibility of the archived baseline.
+The baseline table uses the archived production experiment. A comparison of the archived and current simulation configurations confirmed identical input data hashes, model source code, SimPy version and simulation parameters, apart from a negligible floating-point rounding difference in the Cardiology lognormal parameter. The experiments were executed using different Python versions. Fresh matched baseline and alternative replications were used for both scenario comparisons to maintain consistency within each experiment.
 
 \section{Scenario Analysis}
 \subsection{Scenario 1: Comparing Two Alternatives}
@@ -255,7 +252,7 @@ An alternative $i$ is eliminated if $\bar X_i(r)-\bar X_j(r)>W_{ij}(r)$ for any 
 
 \begin{figure}[H]
 \centering
-\reportfigure{kn}{0.86}
+\includegraphics[width=0.86\linewidth]{figures/kn.png}
 \caption{Mean boarding time by discharge start hour using the 20 initial matched replications per candidate.}
 \label{fig:kn}
 \end{figure}
@@ -325,47 +322,47 @@ Interval & Rate & Interval & Rate \\
 \end{tabular}
 \end{table}
 
-\begin{figure}[H]\centering\reportfigure{arrival_2}{0.53}
+\begin{figure}[H]\centering\includegraphics[width=0.53\linewidth]{figures/arrival_2.png}
 \caption{Comparison of hourly sample means and variances against the Poisson mean--variance relationship.}\end{figure}
-\begin{figure}[H]\centering\reportfigure{arrival_validation_1}{0.75}
+\begin{figure}[H]\centering\includegraphics[width=0.75\linewidth]{figures/arrival_validation_1.png}
 \caption{Simulated versus observed arrival rates under NHPP thinning.}\end{figure}
 \clearpage
 \subsection*{B. Treatment distribution diagnostics}
 
-\begin{figure}[H]\centering\reportfigure{hist_1}{0.83}
+\begin{figure}[H]\centering\includegraphics[width=0.83\linewidth]{figures/hist_1.png}
 \caption{Cardiology: observed and fitted density comparisons.}\end{figure}
-\begin{figure}[H]\centering\reportfigure{qq_1}{0.9}
+\begin{figure}[H]\centering\includegraphics[width=0.9\linewidth]{figures/qq_1.png}
 \caption{Cardiology: candidate distribution Q--Q plots.}\end{figure}
 \clearpage
 
-\begin{figure}[H]\centering\reportfigure{hist_2}{0.83}
+\begin{figure}[H]\centering\includegraphics[width=0.83\linewidth]{figures/hist_2.png}
 \caption{Gastro-Endocrine: observed and fitted density comparisons.}\end{figure}
-\begin{figure}[H]\centering\reportfigure{qq_2}{0.9}
+\begin{figure}[H]\centering\includegraphics[width=0.9\linewidth]{figures/qq_2.png}
 \caption{Gastro-Endocrine: candidate distribution Q--Q plots.}\end{figure}
 \clearpage
 
-\begin{figure}[H]\centering\reportfigure{hist_3}{0.83}
+\begin{figure}[H]\centering\includegraphics[width=0.83\linewidth]{figures/hist_3.png}
 \caption{Orthopedic: observed and fitted density comparisons.}\end{figure}
-\begin{figure}[H]\centering\reportfigure{qq_3}{0.9}
+\begin{figure}[H]\centering\includegraphics[width=0.9\linewidth]{figures/qq_3.png}
 \caption{Orthopedic: candidate distribution Q--Q plots.}\end{figure}
 \clearpage
 
-\begin{figure}[H]\centering\reportfigure{hist_4}{0.83}
+\begin{figure}[H]\centering\includegraphics[width=0.83\linewidth]{figures/hist_4.png}
 \caption{Renal Disease: observed and fitted density comparisons.}\end{figure}
-\begin{figure}[H]\centering\reportfigure{qq_4}{0.9}
+\begin{figure}[H]\centering\includegraphics[width=0.9\linewidth]{figures/qq_4.png}
 \caption{Renal Disease: candidate distribution Q--Q plots.}\end{figure}
 \clearpage
 
-\begin{figure}[H]\centering\reportfigure{hist_5}{0.83}
+\begin{figure}[H]\centering\includegraphics[width=0.83\linewidth]{figures/hist_5.png}
 \caption{Respiratory: observed and fitted density comparisons.}\end{figure}
-\begin{figure}[H]\centering\reportfigure{qq_5}{0.9}
+\begin{figure}[H]\centering\includegraphics[width=0.9\linewidth]{figures/qq_5.png}
 \caption{Respiratory: candidate distribution Q--Q plots.}\end{figure}
 \clearpage
 
 \subsection*{C. Warm-up and replication planning evidence}
-\begin{figure}[H]\centering\reportfigure{warmup}{0.95}
+\begin{figure}[H]\centering\includegraphics[width=0.95\linewidth]{figures/warmup.png}
 \caption{Extended warm-up pilot: ensemble waiting-time means, confidence bands and smoothed mean; vertical line at day 504.}\end{figure}
-\begin{figure}[H]\centering\reportfigure{ward_queues}{0.95}
+\begin{figure}[H]\centering\includegraphics[width=0.95\linewidth]{figures/ward_queues.png}
 \caption{Extended warm-up pilot: smoothed ward queue snapshots; vertical line at the earlier 252-day proposal.}\end{figure}
 \clearpage
 \begin{table}[htbp]
@@ -592,16 +589,16 @@ Window & Replications & Wait (h) & Status \\
 
 \begin{table}[H]
 \centering
-\begin{tabular}{|m{2.8cm}|m{2.5cm}|m{7.0cm}|m{2.8cm}|}
+\begin{Form}\begin{tabular}{|m{2.8cm}|m{2.5cm}|m{7.0cm}|m{2.8cm}|}
 \hline
 \textbf{Group \newline Member} & \textbf{Student No.} & \textbf{Contributions} & \textbf{Signature}\\
 \hline
-Ivan Zhuo & 1011039984 & \rule{0pt}{2.5cm} & \\
+Ivan Zhuo & 1011039984 & Scenario analysis (Oncology routing and discharge-window optimization), CRN and Kim--Nelson experiments, statistical verification and report preparation. & \TextField[name=ivanInitials,width=2.2cm,height=0.65cm,bordercolor={0.6 0.6 0.6},charsize=12pt,maxlen=12]{} \\
 \hline
-Adam Abboud & 1010943142 & \rule{0pt}{2.5cm} & \\
+Adam Abboud & 1010943142 & Input modelling, base simulation development, warm-up and replication design, baseline experiments and performance estimates. & \TextField[name=adamInitials,width=2.2cm,height=0.65cm,bordercolor={0.6 0.6 0.6},charsize=12pt,maxlen=12]{} \\
 \hline
-Lucas Spence & 1011535199 & \rule{0pt}{2.5cm} & \\
+Lucas Spence & 1011535199 & Initial simulation implementation and development of the preliminary notebook and Python model. & \TextField[name=lucasInitials,width=2.2cm,height=0.65cm,bordercolor={0.6 0.6 0.6},charsize=12pt,maxlen=12]{} \\
 \hline
-\end{tabular}
+\end{tabular}\end{Form}
 \end{table}
 \end{document}
